@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Sfx } from './audio.js';
 
 /* ================================================================
@@ -143,6 +144,22 @@ const floorTex = canvasTex(512, 512, (g, w, h) => {
   g.fillStyle = '#25272f';
   [[40, 40], [w - 40, 40], [40, h - 40], [w - 40, h - 40]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 7, 0, TAU); g.fill(); });
 }, 19);
+const floorGlowTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(255,106,43,.55)'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, w - 3, h - 3);
+  g.strokeStyle = 'rgba(80,220,235,.16)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  g.fillStyle = 'rgba(255,106,43,.7)';
+  [[40, 40], [w - 40, 40], [40, h - 40], [w - 40, h - 40]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fill(); });
+}, 19);
+const signTex = (text, sub, hot) => canvasTex(1024, 256, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = 'rgba(8,10,14,.82)'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = hot ? '#ff6a2b' : '#7ff3ff'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
+  g.fillStyle = hot ? '#ff6a2b' : '#7ff3ff'; g.textAlign = 'center';
+  g.font = '900 150px "Big Shoulders Display", Impact, "Arial Narrow", sans-serif'; g.fillText(text, w / 2, 160);
+  g.font = '600 30px "IBM Plex Mono", monospace'; g.fillStyle = '#ece6da'; g.fillText(sub, w / 2, 220);
+}, 1);
 const concreteTex = canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#5b5e69'; g.fillRect(0, 0, w, h);
   speckle(g, w, h, 6000, 0.09);
@@ -194,16 +211,17 @@ const flashTex = canvasTex(128, 128, (g) => {
 flashTex.wrapS = flashTex.wrapT = THREE.ClampToEdgeWrapping;
 
 /* ---------------- materials ---------------- */
+const spriteMat = (r, g, b) => new THREE.SpriteMaterial({ map: glowTexC, color: new THREE.Color(r, g, b), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true });
 const glow = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
 const M = {
-  floor: new THREE.MeshStandardMaterial({ map: floorTex, bumpMap: floorTex, bumpScale: 0.6, roughness: 0.82, metalness: 0.15 }),
+  floor: new THREE.MeshStandardMaterial({ map: floorTex, bumpMap: floorTex, bumpScale: 0.6, roughness: 0.6, metalness: 0.3, emissive: 0xffffff, emissiveMap: floorGlowTex, emissiveIntensity: 0.85 }),
   concrete: new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.9, metalness: 0.05 }),
   crate: new THREE.MeshStandardMaterial({ map: crateTex, roughness: 0.6, metalness: 0.35 }),
   wall: new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.55, metalness: 0.5 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.6, metalness: 0.6 }),
-  armor: new THREE.MeshStandardMaterial({ color: 0x30343f, roughness: 0.4, metalness: 0.75 }),
-  armor2: new THREE.MeshStandardMaterial({ color: 0x4a4f5e, roughness: 0.35, metalness: 0.8 }),
-  hot: new THREE.MeshStandardMaterial({ color: 0x5a1f10, roughness: 0.4, metalness: 0.7 }),
+  armor: new THREE.MeshStandardMaterial({ color: 0x454b5c, emissive: 0x0b2630, roughness: 0.4, metalness: 0.75 }),
+  armor2: new THREE.MeshStandardMaterial({ color: 0x6a7288, emissive: 0x0e2f3a, roughness: 0.35, metalness: 0.8 }),
+  hot: new THREE.MeshStandardMaterial({ color: 0x7a2c16, emissive: 0x3a0e04, roughness: 0.4, metalness: 0.7 }),
   neonHot: glow(1.9, 0.7, 0.18),
   neonIce: glow(0.3, 1.5, 1.8),
   white: glow(3.5, 3.5, 3.5),
@@ -309,6 +327,27 @@ function addSolid(cx, cz, w, d, h, mat, neon) {
   [[12, 31], [-12, -31], [-12, 31], [12, -31]].forEach(([x, z]) => addSolid(x, z, 10, 1.4, 2.4, M.concrete, true));
   [[31, 12], [-31, -12], [31, -12], [-31, 12]].forEach(([x, z]) => addSolid(x, z, 1.4, 10, 2.4, M.concrete, true));
 }
+
+// wall signage, light masts and gates
+[[0, -A + 0.08, 0, 'LAST LIGHT', 'ARENA 07 / HOLD UNTIL DAWN', true], [0, A - 0.08, Math.PI, 'NO RETREAT', 'SECTOR BLACKOUT / ALL UNITS HOSTILE', false],
+ [-A + 0.08, 0, Math.PI / 2, 'SECTOR 07', 'GRID FAILURE IN PROGRESS', false], [A - 0.08, 0, -Math.PI / 2, 'HOLD THE LINE', 'SENTRY NETWORK COMPROMISED', true]].forEach(([x, z, ry, t, sub, hot]) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), new THREE.MeshBasicMaterial({ map: signTex(t, sub, hot), toneMapped: false, color: new THREE.Color(1.25, 1.25, 1.25) }));
+  m.position.set(x, 3.0, z); m.rotation.y = ry; scene.add(m);
+});
+[[-A + 1.2, -A / 2], [-A + 1.2, A / 2], [A - 1.2, -A / 2], [A - 1.2, A / 2], [-A / 2, -A + 1.2], [A / 2, -A + 1.2], [-A / 2, A - 1.2], [A / 2, A - 1.2]].forEach(([x, z], i) => {
+  const hot = i % 2 === 0;
+  mbox(0.25, 9, 0.25, M.dark, x, 4.5, z, scene);
+  mbox(1.3, 0.22, 0.5, hot ? M.neonHot : M.neonIce, x, 9.1, z, scene, false);
+  const s = new THREE.Sprite(spriteMat(hot ? 1.5 : 0.35, hot ? 0.6 : 1.3, hot ? 0.16 : 1.5)); s.scale.setScalar(7); s.position.set(x, 9, z); scene.add(s);
+});
+// floating dust motes
+const MOTES = 260;
+const moteGeo = new THREE.BufferGeometry();
+const motePos = new Float32Array(MOTES * 3);
+for (let i = 0; i < MOTES; i++) { motePos[i * 3] = rand(-26, 26); motePos[i * 3 + 1] = rand(0.2, 12); motePos[i * 3 + 2] = rand(-26, 26); }
+moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ map: glowTexC, size: 0.22, color: new THREE.Color(1.8, 1.0, 0.55), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true }));
+motes.frustumCulled = false; scene.add(motes);
 
 // spawn pads
 const spawnPads = [];
@@ -456,7 +495,6 @@ function spawnTracer(from, to, w = 0.022) {
   t.m.material.opacity = 1;
   t.m.visible = true; t.life = 0.07;
 }
-const spriteMat = (r, g, b) => new THREE.SpriteMaterial({ map: glowTexC, color: new THREE.Color(r, g, b), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true });
 const shockwaves = [];
 function shockwave(x, z, color = [3, 1.1, 0.3], max = 6, dur = 0.5) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
@@ -640,6 +678,12 @@ class Enemy {
     this.vel = new THREE.Vector3();
     this.group = type === 'grunt' ? buildHumanoid(false) : type === 'rusher' ? buildRusher() : type === 'drone' ? buildDrone() : buildBrute();
     this.parts = collectParts(this.group);
+    const gc = type === 'rusher' || type === 'brute' ? [1.6, 0.45, 0.12] : [0.25, 1.2, 1.5];
+    if (type === 'drone') { const h = new THREE.Sprite(spriteMat(...gc)); h.scale.setScalar(2.6); this.group.add(h); }
+    else {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(T.r * 2.1, 28), new THREE.MeshBasicMaterial({ map: glowTexC, color: new THREE.Color(...gc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      d.rotation.x = -Math.PI / 2; d.position.y = 0.05; d.userData.keep = true; this.group.add(d);
+    }
     this.u = this.group.userData;
     scene.add(this.group);
     this.group.position.copy(this.pos);
@@ -655,7 +699,7 @@ class Enemy {
     if (this.dying > 0 || this.spawnT < 0.4) return false;
     const d = head ? dmg * 2 : dmg;
     this.hp -= d; this.flash = 0.07; flashSet.add(this);
-    this.group.traverse((o) => { if (o.isMesh) o.material = flashMat; });
+    this.group.traverse((o) => { if (o.isMesh && !o.userData.keep) o.material = flashMat; });
     spawnDamageNumber(point || this.pos, Math.round(d), head);
     sfx.play(head ? 'head' : 'hit', 1, 0);
     if (this.hp <= 0) { this.die(head); return true; }
@@ -1432,6 +1476,26 @@ composer.addPass(gunPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.5, 1.15);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+const gradePass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, aber: { value: 0.0006 }, vig: { value: 0.42 }, hurt: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, aber, vig, hurt; varying vec2 vUv;
+  float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+  void main(){
+    vec2 c = vUv - .5; float r2 = dot(c, c);
+    vec2 off = c * (aber + hurt * .006) * (1. + r2 * 6.);
+    vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+    float l = dot(col, vec3(.299,.587,.114));
+    col = mix(vec3(l), col, 1.12);                                   // saturation
+    col = mix(col * vec3(.92,.98,1.1), col * vec3(1.1,1.0,.88), smoothstep(.15,.75,l)); // teal shadows, warm highlights
+    col = (col - .5) * 1.06 + .5;
+    col *= 1. - vig * smoothstep(.18, .85, r2 * 2.2);
+    col += (h(vUv * 900. + time) - .5) * .028;                       // film grain
+    col = mix(col, col * vec3(1.3,.55,.55), hurt * .35);
+    gl_FragColor = vec4(col, 1.);
+  }`,
+});
+composer.addPass(gradePass);
 
 let last = performance.now(), slowT = 0, fpsAcc = 0, fpsN = 0;
 function frame(now) {
@@ -1466,8 +1530,20 @@ function frame(now) {
   if (G.state === 'play' && P.hp < 30 && P.alive) { P.beat = (P.beat || 0) - dt; if (P.beat <= 0) { sfx.play('beat', 1, 0); P.beat = 0.85; } }
   updateParticles(dt);
   updateShockwaves(dt);
+  { const a = motes.geometry.attributes.position, c = camera.position;
+    for (let i = 0; i < MOTES; i++) {
+      let x = a.getX(i), y = a.getY(i), z = a.getZ(i);
+      x += Math.sin(G.time * 0.3 + i) * 0.25 * dt; y += (0.15 + Math.sin(i * 1.7) * 0.1) * dt; z += Math.cos(G.time * 0.25 + i * 2) * 0.25 * dt;
+      if (y > 12) y = 0.2;
+      if (x - c.x > 26) x -= 52; else if (x - c.x < -26) x += 52;
+      if (z - c.z > 26) z -= 52; else if (z - c.z < -26) z += 52;
+      a.setXYZ(i, x, y, z);
+    }
+    a.needsUpdate = true; }
   for (const t of tracers) if (t.life > 0) { t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.07); if (t.life <= 0) t.m.visible = false; }
   updateCamera(dt);
+  gradePass.uniforms.time.value = G.time % 100;
+  gradePass.uniforms.hurt.value = vigT;
   composer.render();
 }
 function applyPR() {
