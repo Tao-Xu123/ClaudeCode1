@@ -942,7 +942,7 @@ const ov = { root: $('overlay'), go: $('go'), title: $('title'), kick: $('kick')
 function showOverlay(mode, newBest) {
   ov.root.classList.remove('hidden');
   ov.best.textContent = G.best ? 'BEST SCORE ' + G.best.toLocaleString() : '';
-  ov.note.textContent = '';
+  ov.note.textContent = 'Needs a keyboard and mouse. Desktop browsers only.';
   if (mode === 'menu') {
     ov.kick.textContent = 'Arena 07 / Sector Blackout';
     ov.title.innerHTML = 'Last<span>Light</span>';
@@ -999,6 +999,7 @@ function start() {
   if (!resumed) { sfx.setIntensity(0.15); banner('LAST LIGHT', 'Arena 07  /  hold until dawn'); }
 }
 ov.go.addEventListener('click', () => start());
+document.addEventListener('pointerlockerror', () => { G.noLock = true; });
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === renderer.domElement) { G.noLock = false; return; }
   if (G.state === 'play' && !G.noLock && !DEMO) pause();
@@ -1025,12 +1026,13 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') startReload();
   if (e.code === 'Digit1') switchWeapon(0);
   if (e.code === 'Digit2') switchWeapon(1);
+  if (e.code === 'Escape' && !document.pointerLockElement) pause();
   if (e.code === 'KeyP') { if (document.pointerLockElement) document.exitPointerLock(); else pause(); }
 });
 window.addEventListener('keyup', (e) => { input.keys[e.code] = false; });
 window.addEventListener('mousedown', (e) => {
   if (G.state !== 'play') return;
-  if (e.button === 0) { input.fire = true; input.fireEdge = true; if (!document.pointerLockElement && !G.noLock) requestLock(); }
+  if (e.button === 0) { input.fire = true; input.fireEdge = true; if (!document.pointerLockElement) requestLock(); }
   if (e.button === 2) P.wantAds = true;
 });
 window.addEventListener('mouseup', (e) => {
