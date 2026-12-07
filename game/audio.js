@@ -211,6 +211,27 @@ export class Sfx {
     });
     this._noise(t, 1.3, { type: 'lowpass', freq: 300, freqEnd: 1800, vol: 0.5, out: o });
   }
+  s_pulse(t, v, p) {
+    const o = this._out(1.0 * v, p, 0.8);
+    this._noise(t, 0.22, { type: 'bandpass', freq: 1500, freqEnd: 300, q: 0.8, vol: 1.2, out: o });
+    this._tone(t, 0.26, { type: 'sine', f0: 150, f1: 38, vol: 1.5, out: o });
+    this._tone(t, 0.5, { type: 'triangle', f0: 880, f1: 860, vol: 0.18, out: o });
+  }
+  s_rail(t, v, p) {
+    const o = this._out(1.1 * v, p, 1);
+    this._tone(t, 0.7, { type: 'sawtooth', f0: 2600, f1: 60, vol: 0.5, out: o });
+    this._tone(t, 0.5, { type: 'sine', f0: 90, f1: 24, vol: 1.8, out: o });
+    this._noise(t, 0.35, { type: 'highpass', freq: 3000, vol: 1, out: o });
+    this._tone(t + 0.04, 0.9, { type: 'sine', f0: 1800, f1: 1700, vol: 0.12, out: o });
+  }
+  s_charge(t, v, p) {
+    const o = this._out(0.35 * v, p, 0.5);
+    this._tone(t, 1.1, { type: 'sine', f0: 300, f1: 2200, vol: 0.5, atk: 0.3, out: o });
+  }
+  s_beep(t, v, p) {
+    const o = this._out(0.3 * v, p, 0.2);
+    this._tone(t, 0.07, { type: 'square', f0: 1500, vol: 0.4, out: o });
+  }
   s_ui(t, v) {
     const o = this._out(0.4 * v, 0, 0.1);
     this._tone(t, 0.08, { type: 'square', f0: 660, f1: 880, vol: 0.2, out: o });
