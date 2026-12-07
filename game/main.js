@@ -528,7 +528,7 @@ function spawnTracer(from, to, w = 0.022) {
   t.m.scale.set(w, w, len);
   t.m.lookAt(_b);
   t.m.material.opacity = 1;
-  t.m.visible = true; t.life = 0.07;
+  t.m.visible = true; t.life = 0.18;
 }
 const shockwaves = [];
 function shockwave(x, z, color = [3, 1.1, 0.3], max = 6, dur = 0.5) {
@@ -552,7 +552,7 @@ const P = {
   onGround: true, hp: 100, maxHp: 100, alive: true, god: DEMO,
   kick: 0, kickYaw: 0, trauma: 0, bobT: 0, bobAmp: 0, landDip: 0, stepPhase: 0,
   weap: 0, cool: 0, bloom: 0, reloading: 0, reloadTotal: 0, shellTimer: 0, swap: 0, nextWeap: 0, swapped: true,
-  ads: 0, wantAds: false, mag: [30, 6, 6, 4], res: [210, 42, 36, 12], hitFlash: 0, sprint: false,
+  ads: 0, wantAds: false, mag: [30, 6, 6, 4], res: [210, 42, 36, 12], hitFlash: 0, sprint: false, trackOn: true, lock: null,
   score: 0, kills: 0, shots: 0, hitsLanded: 0, heads: 0, streak: 0, streakT: 0,
 };
 const WEAPONS = [
@@ -1255,7 +1255,7 @@ function pause() {
 window.addEventListener('blur', () => { input.keys = {}; input.fire = false; });
 
 /* ---------------- input ---------------- */
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyP']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyP', 'KeyT']);
 window.addEventListener('keydown', (e) => {
   if (G.state === 'menu' || G.state === 'dead' || G.state === 'pause') {
     if ((e.code === 'Enter' || e.code === 'Space') && document.activeElement !== ov.go) { e.preventDefault(); ov.go.click(); }
@@ -1267,6 +1267,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') startReload();
   if (e.code === 'Digit1') switchWeapon(0);
   if (e.code === 'Digit2') switchWeapon(1);
+  if (e.code === 'KeyT') { P.trackOn = !P.trackOn; feed(P.trackOn ? 'BULLET TRACKING ON' : 'BULLET TRACKING OFF'); sfx.play('ui', 1, 0); }
   if (e.code === 'Digit3') switchWeapon(2);
   if (e.code === 'Digit4') switchWeapon(3);
   if (e.code === 'Escape' && !document.pointerLockElement) pause();
@@ -1312,7 +1313,7 @@ function startReload() {
   if (P.weap !== 1) { P.reloading = W.reload; P.reloadTotal = W.reload; sfx.play('magout', 1, 0); setTimeout(() => sfx.play('magin', 1, 0), 700); }
   else { P.reloading = 0.5; P.reloadTotal = 0.5; P.shellTimer = 0.3; }
 }
-const _dir = new THREE.Vector3(), _o = new THREE.Vector3(), _fwd = new THREE.Vector3(), _end = new THREE.Vector3(), _start = new THREE.Vector3();
+const _tk = new THREE.Vector3(), _dir = new THREE.Vector3(), _o = new THREE.Vector3(), _fwd = new THREE.Vector3(), _end = new THREE.Vector3(), _start = new THREE.Vector3();
 function shoot() {
   const W = WEAPONS[P.weap];
   P.mag[P.weap]--; P.cool = W.rate; P.shots++;
@@ -1326,6 +1327,10 @@ function shoot() {
   for (let p = 0; p < W.pellets; p++) {
     const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * spread;
     _dir.set(Math.cos(a) * r, Math.sin(a) * r, -1).normalize().applyQuaternion(camera.quaternion);
+    if (P.lock && P.lock.e.dying <= 0) {
+      _tk.copy(P.lock.pt).sub(_o).normalize();
+      _dir.lerp(_tk, lerp(0.35, 0.7, P.ads) * (W.pellets > 1 ? 0.5 : 1)).normalize();
+    }
     // world
     let tMax = worldRay(_o.x, _o.y, _o.z, _dir.x, _dir.y, _dir.z, 160);
     let best = null, bestT = tMax, bestHead = false;
@@ -1426,6 +1431,41 @@ function updateWeapon(dt) {
   }
   input.fireEdge = false;
   if (P.mag[P.weap] === 0 && P.reloading <= 0 && P.res[P.weap] > 0 && P.swap <= 0) startReload();
+}
+
+/* ---------------- bullet tracking (soft lock-on) ---------------- */
+const lockEl = $('lock'), lockTxt = $('lock-txt'), trkEl = $('trk');
+function updateTrack() {
+  P.lock = null;
+  if (!P.trackOn || !P.alive || P.swap > 0) return;
+  camera.getWorldDirection(_fwd);
+  const cone = lerp(0.994, 0.975, P.ads);
+  let bestDot = cone, pick = null;
+  for (const e of enemies) {
+    if (e.dying > 0 || e.spawnT < 0.5) continue;
+    const s = e.T.spheres[Math.min(1, e.T.spheres.length - 1)];
+    _tk.set(e.pos.x, e.sphereY(s), e.pos.z).sub(camera.position);
+    const d = _tk.length();
+    if (d > 70 || d < 0.5) continue;
+    const dot = _tk.dot(_fwd) / d;
+    if (dot < bestDot) continue;
+    _tk.add(camera.position);
+    if (!hasLOS(camera.position, _tk)) continue;
+    bestDot = dot; pick = { e, pt: _tk.clone(), d };
+  }
+  P.lock = pick;
+}
+function updateLockUI() {
+  trkEl.textContent = P.trackOn ? 'TRACKING ON [T]' : 'TRACKING OFF [T]';
+  trkEl.classList.toggle('off', !P.trackOn);
+  if (!P.lock) { lockEl.classList.remove('on'); return; }
+  _p.copy(P.lock.pt).project(camera);
+  if (_p.z > 1) { lockEl.classList.remove('on'); return; }
+  const size = clamp(1100 / P.lock.d, 44, 130);
+  lockEl.style.width = lockEl.style.height = size + 'px';
+  lockEl.style.transform = `translate(${(_p.x * 0.5 + 0.5) * innerWidth - size / 2}px, ${(-_p.y * 0.5 + 0.5) * innerHeight - size / 2}px)`;
+  lockTxt.textContent = Math.round(P.lock.d) + ' M';
+  lockEl.classList.add('on');
 }
 
 /* ---------------- player update ---------------- */
@@ -1756,7 +1796,7 @@ function frame(now) {
   }
   if (G.state === 'play') {
     if (DEMO) demoBot(dt);
-    if (P.alive) { updatePlayer(dt); updateWeapon(dt); }
+    if (P.alive) { updatePlayer(dt); updateTrack(); updateWeapon(dt); }
     updateWaves(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
@@ -1764,6 +1804,7 @@ function frame(now) {
     updateBarrels(dt);
     sfx.setIntensity(clamp(sfx.intensity, 0, 1));
     updateHUD(dt);
+    updateLockUI();
   } else if (G.state === 'dead') {
     P.trauma = Math.max(0, P.trauma - dt);
     updateEnemies(dt); updateProjectiles(dt);
@@ -1789,7 +1830,7 @@ function frame(now) {
       a.setXYZ(i, x, y, z);
     }
     a.needsUpdate = true; }
-  for (const t of tracers) if (t.life > 0) { t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.07); if (t.life <= 0) t.m.visible = false; }
+  for (const t of tracers) if (t.life > 0) { t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.18); if (t.life <= 0) t.m.visible = false; }
   updateCamera(dt);
   gradePass.uniforms.time.value = G.time % 100;
   gradePass.uniforms.hurt.value = vigT;
